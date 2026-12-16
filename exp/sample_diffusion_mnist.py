@@ -1,8 +1,9 @@
-"""Generate the five MNIST paper paths from one conditional posterior checkpoint.
+"""Generate MNIST samples along a noise-parameter path from a posterior checkpoint.
 
 Run from the repository root with ``python -m exp.sample_diffusion_mnist --config
-exp/configs/diffusion-mnist-gaussian-isotropic.yaml``. Each seed produces two
-128-image chunks. Existing chunks with matching metadata are reused.
+exp/configs/diffusion-mnist-gaussian-isotropic.yaml``. Each configuration names
+the checkpoint and the path. Each seed produces two 128-image chunks. Existing
+chunks with matching metadata are reused.
 """
 
 from __future__ import annotations
@@ -49,6 +50,7 @@ ALLOWED_PATHS = {
     "generalized_isotropic",
     "fixed_non_diagonal",
     "joint",
+    "joint_reversed_beta",
 }
 
 
@@ -57,7 +59,7 @@ def load_model_sampler(spec, device, model_root):
     checkpoint_path = model_dir / spec["checkpoint"]
     if not checkpoint_path.is_file():
         raise FileNotFoundError(
-            f"Download final.pt from https://github.com/andleb/et/releases/tag/MNIST_model "
+            f"Download the checkpoint (see the MNIST section of the README) "
             f"and place it at {checkpoint_path}."
         )
     model_config = OmegaConf.load(model_dir / "config.yaml")
@@ -136,7 +138,7 @@ def run_configured_production_path(config_path, device, seeds=None):
     spec = OmegaConf.to_container(config.model, resolve=True)
     path_name = str(config.path.name)
     if path_name not in ALLOWED_PATHS:
-        raise ValueError(f"Unknown MNIST paper path: {path_name}")
+        raise ValueError(f"Unknown MNIST path: {path_name}")
     configured_seeds = [int(seed) for seed in config.production.seeds]
     selected_seeds = (
         configured_seeds if seeds is None else [int(seed) for seed in seeds]

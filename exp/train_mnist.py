@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
-"""Train a five-parameter conditional Engressor on dequantized MNIST."""
+"""Train a five-parameter conditional Engressor on dequantized MNIST.
+
+``training.energy_score`` selects the training loss: ``euclidean`` uses the
+Euclidean energy score with exponent ``model.energy_beta``, and
+``noise_matched`` uses the energy score induced by the sampled noise
+parameters. With ``noise.path`` set, the noise parameters are sampled along
+that joint path instead of the full parameter box.
+"""
 
 from __future__ import annotations
 
@@ -25,6 +32,7 @@ from utils.experiment_io import (
 )
 from utils.mnist import (
     MNIST_DIM,
+    MNISTNoiseParameterSampler,
     build_mnist_engressor,
     build_mnist_preview_schedule,
     build_mnist_scheduler,
@@ -35,7 +43,6 @@ from utils.mnist import (
 )
 from utils.noise_geometry import (
     FullSPDNoiseBatch,
-    FullSPDNoiseParameterSampler,
     normalize_full_spd_condition,
     repeated_block_energy_score,
 )
@@ -243,7 +250,7 @@ def save_generation_preview(
                 compile_model=False,
             )
             print(
-                f"Generating fixed-path samples at epoch {epoch}, step {step}",
+                f"Generating preview samples at epoch {epoch}, step {step}",
                 flush=True,
             )
             generated = annealed_langevin_generate_parameter_path(
@@ -430,9 +437,7 @@ def main() -> None:
         download=bool(config.data.download),
         generator_state=loader_state,
     )
-    parameter_sampler = FullSPDNoiseParameterSampler(
-        config.noise, dim=MNIST_DIM, device=device
-    )
+    parameter_sampler = MNISTNoiseParameterSampler(config.noise, device=device)
     if checkpoint is not None:
         restore_rng_state(checkpoint["rng_state"])
 

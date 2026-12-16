@@ -16,6 +16,8 @@ from torchvision.utils import make_grid, save_image
 from engression.engression import Engressor
 
 from .noise_geometry import (
+    FullSPDNoiseBatch,
+    FullSPDNoiseParameterSampler,
     generalized_gaussian_actual_rms,
     normalize_full_spd_condition,
     reference_rho_to_sigma,
@@ -163,6 +165,94 @@ def save_mnist_progression_grid(
     )
 
 
+def mnist_joint_path(
+    progress: torch.Tensor,
+    path_config: Any,
+) -> dict[str, torch.Tensor]:
+    """Evaluate a joint noise-parameter path at shared or vector-valued progress."""
+    if torch.any((progress < 0) | (progress > 1)):
+        raise ValueError("path progress must lie in [0, 1]")
+    beta = (
+        float(path_config.beta_start)
+        + (float(path_config.beta_end) - float(path_config.beta_start)) * progress
+    )
+    lam = (
+        float(path_config.lambda_start)
+        + (float(path_config.lambda_end) - float(path_config.lambda_start)) * progress
+    )
+    u = float(path_config.u_amplitude) * torch.sin(math.pi * progress)
+    v = float(path_config.v_end) * progress
+    actual_rms = (
+        float(path_config.actual_rms_start)
+        * (float(path_config.actual_rms_end) / float(path_config.actual_rms_start))
+        ** progress
+    )
+    rho = actual_rms * lam.pow(1.0 / beta)
+    return {
+        "progress": progress,
+        "beta": beta,
+        "lam": lam,
+        "rho": rho,
+        "u": u,
+        "v": v,
+        "uv": torch.stack((u, v), dim=-1),
+        "sigma": reference_rho_to_sigma(rho, beta, MNIST_DIM),
+        "actual_rms": actual_rms,
+    }
+
+
+class MNISTNoiseParameterSampler(FullSPDNoiseParameterSampler):
+    """Sample noise parameters along ``noise.path``, or from the parameter box."""
+
+    def __init__(
+        self,
+        noise_config: Any,
+        *,
+        device: str | torch.device,
+        dtype: torch.dtype = torch.float32,
+    ):
+        super().__init__(
+            noise_config,
+            dim=MNIST_DIM,
+            device=device,
+            dtype=dtype,
+        )
+
+    def sample(self, batch_size: int) -> FullSPDNoiseBatch:
+        """Draw one noise-parameter tuple shared by a batch.
+
+        With ``noise.path`` configured, draw a uniform position on that joint
+        path, mixed with the fixed anchors. Otherwise sample the parameter box.
+        """
+        path_config = self.config.get("path")
+        if path_config is None:
+            return super().sample(batch_size)
+        progress = torch.rand((), device=self.device, dtype=self.dtype)
+        point = mnist_joint_path(progress, path_config)
+        parameters = torch.stack(
+            tuple(point[name] for name in ("beta", "lam", "rho", "u", "v"))
+        )
+        used_anchor = torch.zeros((), device=self.device, dtype=torch.bool)
+        if self.anchors.numel() > 0:
+            used_anchor = torch.rand((), device=self.device) < self.anchor_probability
+            index = torch.randint(self.anchors.shape[0], (), device=self.device)
+            parameters = torch.where(used_anchor, self.anchors[index], parameters)
+        beta, lam, rho, u, v = parameters.unbind()
+        uv = torch.stack((u, v))
+        return FullSPDNoiseBatch(
+            beta=beta,
+            lam=lam,
+            rho=rho,
+            uv=uv,
+            sigma=reference_rho_to_sigma(rho, beta, MNIST_DIM),
+            actual_rms=generalized_gaussian_actual_rms(rho, beta, lam),
+            condition=normalize_full_spd_condition(
+                beta, lam, rho, uv, self.config, batch_size=int(batch_size)
+            ),
+            used_anchor=used_anchor,
+        )
+
+
 def build_mnist_engressor(config: Any, device: str | torch.device) -> Engressor:
     """Construct the configured conditional stochastic residual MLP."""
     model_config = config.model
@@ -226,11 +316,19 @@ def build_mnist_preview_schedule(
     device: str | torch.device,
     dtype: torch.dtype = torch.float32,
 ) -> dict[str, torch.Tensor]:
-    """Construct the training-preview schedule."""
+    """Construct the training-preview schedule.
+
+    Follow ``noise.path`` when the model is trained along a joint path, and
+    the fixed ``generation.preview_path`` otherwise.
+    """
     levels = int(generation_config.n_levels)
     if levels <= 1:
         raise ValueError("generation.n_levels must exceed one")
     progress = torch.linspace(0.0, 1.0, levels, device=device, dtype=dtype)
+    if noise_config.get("path") is not None:
+        schedule = mnist_joint_path(progress, noise_config.path)
+        validate_mnist_schedule(schedule, noise_config)
+        return schedule
     preview = generation_config.preview_path
     beta = torch.full_like(progress, float(preview.beta))
     lam = torch.full_like(progress, float(preview.lam))
@@ -281,8 +379,11 @@ def build_mnist_sampling_schedule(model_config: Any, path_config: Any, device: A
     progress = torch.linspace(
         0.0, 1.0, int(path_config.sampler.n_levels), device=device
     )
-    if str(path_config.path.name) == "joint":
+    path_name = str(path_config.path.name)
+    if path_name in {"joint", "joint_reversed_beta"}:
         beta = 2.0 - 0.6 * progress
+        if path_name == "joint_reversed_beta":
+            beta = 1.4 + 0.6 * progress
         lam = 1.0 + 0.8 * progress
         u = 0.3 * torch.sin(math.pi * progress)
         v = 0.6 * progress

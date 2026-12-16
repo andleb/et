@@ -65,7 +65,7 @@ All released checkpoints and their saved configurations are also hosted on [Hugg
 | [reproduce_score_estimation.ipynb](exp/reproduce_score_estimation.ipynb) | Eight-Gaussians | Three-estimator score comparison, posterior diagnostics, posterior-sample budget, and Richardson clean-score fields |
 | [reproduce_parameter_estimation.ipynb](exp/reproduce_parameter_estimation.ipynb) | Eight-Gaussians | Full-SPD noise-parameter recovery with oracle and learned scores, and noise-family controls |
 | [reproduce_diffusion_8gauss.ipynb](exp/reproduce_diffusion_8gauss.ipynb) | Eight-Gaussians | Five-parameter sampling: score fields, noise-parameter paths, fixed-parameter controls, and tracking of the exact noisy marginal |
-| [reproduce_diffusion_mnist.ipynb](exp/reproduce_diffusion_mnist.ipynb) | MNIST | Five sampling paths: sample grids, matched-RMS progress, nearest training images, and the quantitative comparison |
+| [reproduce_diffusion_mnist.ipynb](exp/reproduce_diffusion_mnist.ipynb) | MNIST | Five sampling paths: sample grids, matched-RMS progress, nearest training images, and the quantitative comparison; Euclidean and path-induced training losses on the joint and reversed joint paths |
 
 ### Eight-Gaussians
 
@@ -86,6 +86,12 @@ Download `final.pt` from the [MNIST model release](https://github.com/andleb/et/
 bash exp/sample_diffusion_mnist.sh
 ```
 
+The last section of the notebook compares this model, trained with the Euclidean energy score, with two posteriors trained with the path-induced loss: one along the joint path and one along the reversed joint path, on which $\beta$ runs in the opposite direction. Download `posterior_induced_joint.pt` and `posterior_induced_joint_reversed_beta.pt` from the [path-induced MNIST model release](https://github.com/andleb/et/releases/tag/MNIST_model_induced) and place them at `models/mnist/posterior_induced_joint/final.pt` and `models/mnist/posterior_induced_joint_reversed_beta/final.pt`, respectively. The checkpoints are also available on Hugging Face ([joint](https://huggingface.co/andleb/et/tree/main/mnist/posterior_induced_joint), [reversed joint](https://huggingface.co/andleb/et/tree/main/mnist/posterior_induced_joint_reversed_beta)). Then generate the additional samples:
+
+```bash
+bash exp/sample_diffusion_mnist.sh joint-reversed-beta induced-joint induced-joint-reversed-beta
+```
+
 The notebook downloads MNIST and the MNIST-12 ONNX evaluation model.
 
 ## Training
@@ -100,6 +106,7 @@ Model checkpoints are included. To retrain them, use the scripts below. Training
 | `bash exp/run_score_comparison_8gauss.sh --stage train` | ET-DSM and Hyvärinen direct-score models | [train_8gauss_score_comparison.yaml](exp/configs/train_8gauss_score_comparison.yaml) |
 | `bash exp/train_parameter_estimation_models.sh` | Posterior and score models for parameter estimation | [train_8gauss_parameter_estimation_posterior.yaml](exp/configs/train_8gauss_parameter_estimation_posterior.yaml), [train_8gauss_parameter_estimation_score.yaml](exp/configs/train_8gauss_parameter_estimation_score.yaml) |
 | `bash exp/train_mnist.sh` | Five-parameter MNIST posterior | [train_mnist.yaml](exp/configs/train_mnist.yaml) |
+| `bash exp/train_mnist_induced.sh` | MNIST posteriors trained with the path-induced loss along the joint and reversed joint paths | [train_mnist_induced_joint.yaml](exp/configs/train_mnist_induced_joint.yaml), [train_mnist_induced_joint_reversed_beta.yaml](exp/configs/train_mnist_induced_joint_reversed_beta.yaml) |
 
 Retrained models are saved under `res/models/`. The notebooks use the provided checkpoints by default.
 
